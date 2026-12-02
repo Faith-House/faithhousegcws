@@ -16,6 +16,10 @@ Say **“Open YouTube”** to open it on the room’s paired screen when screen 
 
 App and website commands also work with **Shared profile**; shared browser sessions are separate for each room. Use the dashboard’s **Using** menu for personal files or saved preferences. A failed voice match preserves a manually chosen profile while an unknown speaker never inherits the previous person recognized by voice.
 
+## Atlas real estate workspace
+
+Say **“Jarvis, open Atlas”** on the central computer or open [Atlas](http://127.0.0.1:3210/atlas). The blue workspace has visible commands, a cited document library, a SQLite lead database, Python deal calculations, negotiation practice, buyer matching, reviewed email drafts and supervised business lessons. Gmail and external property services remain unconnected until configured. See [ATLAS.md](ATLAS.md) for setup, formulas, limits and privacy details.
+
 ## Start
 
 1. Double-click **Jarvis** on the Windows desktop. It starts the local server if needed and opens the Control room in a browser.

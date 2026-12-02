@@ -1,5 +1,6 @@
 import { createAgentHarness } from './agent-harness.mjs';
 import { createWorkbench } from './workbench.mjs';
+import { createRealEstate, atlasIntent } from './real-estate/index.mjs';
 import { isBrowserRequest, browserIntent } from './browser-intents.mjs';
 import { computerIntent } from './computer-intents.mjs';
 import { appIntent } from './navigation-intents.mjs';
@@ -48,6 +49,14 @@ import { createWebSearch, isSearchRequest } from './web-search.mjs';
 export const ROOMS = ['bedroom-1', 'bedroom-2', 'bedroom-3', 'bedroom-4', 'living-room'];
 const publicRoot = new URL('./public/', import.meta.url);
 const assets = new Map([
+  ['/atlas', ['atlas.html', 'text/html; charset=utf-8']],
+  ['/real-estate', ['atlas.html', 'text/html; charset=utf-8']],
+  ['/atlas.js', ['atlas.js', 'text/javascript; charset=utf-8']],
+  ['/atlas.css', ['atlas.css', 'text/css; charset=utf-8']],
+  ['/atlas-dashboard.css', ['atlas-dashboard.css', 'text/css; charset=utf-8']],
+  ['/atlas-overview.js', ['atlas-overview.js', 'text/javascript; charset=utf-8']],
+  ['/atlas-visuals.js', ['atlas-visuals.js', 'text/javascript; charset=utf-8']],
+  ['/atlas-navigation.js', ['atlas-navigation.js', 'text/javascript; charset=utf-8']],
   ['/workbench', ['workbench.html', 'text/html; charset=utf-8']],
   ['/workbench.js', ['workbench.js', 'text/javascript; charset=utf-8']],
   ['/workbench.css', ['workbench.css', 'text/css; charset=utf-8']],
@@ -163,7 +172,7 @@ function unavailableConnection(question) {
   return null;
 }
 
-export function createJarvisServer({ model = process.env.JARVIS_MODEL || 'qwen3:1.7b', ollamaUrl = process.env.JARVIS_OLLAMA_URL || 'http://127.0.0.1:11434', requestTimeoutMs = 60000, speech = createLocalSpeech(), recognition = createLocalRecognition(), actionsOptions = {}, homeAssistant = createHomeAssistant(), displayBind = process.env.JARVIS_DISPLAY_BIND || '', pairingOptions = {}, wakeword = createWakeWordService(), profiles = createProfiles({ directory: actionsOptions.dataDirectory }), speakerId = createSpeakerIdentification(), webSearch = createWebSearch({ model, ollamaUrl }), diagnosticsOptions = {}, weatherOptions = {}, codingModel = process.env.JARVIS_CODING_MODEL || '', codingContext = process.env.JARVIS_CODING_CONTEXT || 8192, codingOutput = process.env.JARVIS_CODING_OUTPUT || 2048, codingTimeoutMs = 180000, tvLaunchOptions = {}, phoneBind = process.env.JARVIS_PHONE_BIND || '', phonePort = Number(process.env.JARVIS_PHONE_PORT || 3215), phoneSetupPort = Number(process.env.JARVIS_PHONE_SETUP_PORT || 3214), discordOptions = {}, workbenchOptions = {} } = {}) {
+export function createJarvisServer({ model = process.env.JARVIS_MODEL || 'qwen3:1.7b', ollamaUrl = process.env.JARVIS_OLLAMA_URL || 'http://127.0.0.1:11434', requestTimeoutMs = 60000, speech = createLocalSpeech(), recognition = createLocalRecognition(), actionsOptions = {}, homeAssistant = createHomeAssistant(), displayBind = process.env.JARVIS_DISPLAY_BIND || '', pairingOptions = {}, wakeword = createWakeWordService(), profiles = createProfiles({ directory: actionsOptions.dataDirectory }), speakerId = createSpeakerIdentification(), webSearch = createWebSearch({ model, ollamaUrl }), diagnosticsOptions = {}, weatherOptions = {}, codingModel = process.env.JARVIS_CODING_MODEL || '', codingContext = process.env.JARVIS_CODING_CONTEXT || 8192, codingOutput = process.env.JARVIS_CODING_OUTPUT || 2048, codingTimeoutMs = 180000, tvLaunchOptions = {}, phoneBind = process.env.JARVIS_PHONE_BIND || '', phonePort = Number(process.env.JARVIS_PHONE_PORT || 3215), phoneSetupPort = Number(process.env.JARVIS_PHONE_SETUP_PORT || 3214), discordOptions = {}, workbenchOptions = {}, realEstateOptions = {} } = {}) {
   const state = new Map(ROOMS.map(room => [room, initialState()]));
   const conversation = createConversation();
   const harness = createAgentHarness();
@@ -216,6 +225,8 @@ export function createJarvisServer({ model = process.env.JARVIS_MODEL || 'qwen3:
   const commandInterpreter = createCommandInterpreter({ model, base });
   const diagnostics = createDiagnostics({ ...diagnosticsOptions, checks: diagnosticsOptions.checks || connectionChecks({ checkModel, speech, recognition, wakeword, speakerId, homeAssistant, calendar, pairing, webSearch, weather, network: actions.network, displayStatus: () => ({ enabled: Boolean(displayServer?.server.listening), connectedIds: displayServer?.connectedIds() || [] }) }) });
   const activity = createToolActivity();
+  const atlas = createRealEstate({ directory: actionsOptions.dataDirectory || `${APP_ROOT}/private`, profiles, model, base,
+    centralUrl: () => `http://127.0.0.1:${server.address().port}`, ...realEstateOptions });
   let visualStyle = 'rings';
   const routineBridge = createDiscordBridge({baseUrl:()=>`http://127.0.0.1:${server.address().port}/`,timeoutMs:90000});
   const workbench = createWorkbench({ directory: actionsOptions.dataDirectory || `${APP_ROOT}/private`, profiles, rooms: ROOMS, base, model, webSearch, systemHealth,
@@ -410,8 +421,10 @@ export function createJarvisServer({ model = process.env.JARVIS_MODEL || 'qwen3:
       respond({ state: 'ready', answer: result.answer, ...(result.patch || {}), resultKind: result.clarification ? 'clarification' : result.patch?.view ? 'view' : 'tool-agent', toolActivity: result.activity || [] }); return true;
     };
     try {
-      if(!['open','compound'].includes(browserIntent(originalQuestion)?.type))void bringUpTv(room, requestId, controller.signal).catch(() => {});
+      if(!atlasIntent(originalQuestion)&&!['open','compound'].includes(browserIntent(originalQuestion)?.type))void bringUpTv(room, requestId, controller.signal).catch(() => {});
       const runActions = async () => {
+      const business = await atlas.handle(originalQuestion,context);
+      if(business){respond({state:'ready',answer:business.answer,resultKind:'atlas',...(business.deviceAction?{deviceActions:[business.deviceAction]}:{})});return;}
       const extended = await workbench.handle(originalQuestion,context);
       if(extended){if(extended.result&&!extended.readOnly)undoHistory.record(context,{...extended.result,undoUnsupported:!extended.result.undo});respond({state:'ready',answer:extended.answer,resultKind:'workbench',toolOutcome:extended.result?.outcome||null,...(extended.result?.deviceAction?{deviceActions:[extended.result.deviceAction]}:{})});return;}
       if(isBrowserRequest(originalQuestion)||appIntent(originalQuestion)?.type==='compound'||/\b(?:workspace|code proposal|code draft|coding task|managed browser|computer volume|laptop volume|computer brightness|routines?|every morning|every day|every evening|daily briefing|background task|saved memor|remember|research|investigate)\b/i.test(originalQuestion)){
@@ -619,7 +632,7 @@ export function createJarvisServer({ model = process.env.JARVIS_MODEL || 'qwen3:
           context = { ...toolContext(room, profile?.id, question, viewContext || state.get(room).view, controller.signal), requestId, messages: turn.messages, client };
           compound = isCompoundToolRequest(question) && (isCommandCandidate(question) || isWeatherRequest(question) || /\b(?:chores?|housework|remind(?:er|ers)?|computer|laptop|system|cpu|diagnostics?)\b/i.test(question));
           useAgentFirst = compound || toolAgent.hasPending(context);
-          householdCommand = Boolean(computerIntent(question)) || Boolean(appIntent(question)) || isBrowserRequest(question) || isUndoRequest(question) || (!/[`{}]/.test(question) && question.length <= 600 && (isWeatherRequest(question) || /^(?:(?:hey )?jarvis[, ]*)?(?:please )?(?:(?:can|could|would) you )?(?:show|open|close|hide|switch|go|set|start|stop|cancel|remind|list|mark|assign|add|turn|check)\b.*\b(?:dashboard|quiet|rings|timer|countdown|reminder|calendar|chores?|lights?|lamps?|network|connections)\b/i.test(question)));
+          householdCommand = Boolean(atlasIntent(question)) || Boolean(computerIntent(question)) || Boolean(appIntent(question)) || isBrowserRequest(question) || isUndoRequest(question) || (!/[`{}]/.test(question) && question.length <= 600 && (isWeatherRequest(question) || /^(?:(?:hey )?jarvis[, ]*)?(?:please )?(?:(?:can|could|would) you )?(?:show|open|close|hide|switch|go|set|start|stop|cancel|remind|list|mark|assign|add|turn|check)\b.*\b(?:dashboard|quiet|rings|timer|countdown|reminder|calendar|chores?|lights?|lamps?|network|connections)\b/i.test(question)));
         },
         route: () => {
           return modelModeIntent(originalQuestion) || route.mode !== 'coding' || householdCommand ? 'actions' : 'conversation';
@@ -659,6 +672,19 @@ export function createJarvisServer({ model = process.env.JARVIS_MODEL || 'qwen3:
       const origin = request.headers.origin;
       if (origin && origin !== host.origin) return json(response, 403, { error: 'Please use the Jarvis page on this computer.' });
       const url = new URL(request.url, host.origin);
+      if(request.method==='GET'&&url.pathname==='/api/real-estate/gmail/callback'){
+        const result=await atlas.gmailCallback(Object.fromEntries(url.searchParams));
+        response.writeHead(303,{'Location':'/atlas?profileId='+encodeURIComponent(result.owner)+'#setup','Cache-Control':'no-store'});return response.end();
+      }
+      if(request.method==='GET'&&url.pathname==='/api/real-estate/status')return json(response,200,await atlas.status(url.searchParams.get('profileId')));
+      if(request.method==='GET'&&url.pathname==='/api/real-estate/activity')return json(response,200,await atlas.activity(url.searchParams.get('profileId')));
+      if(request.method==='GET'&&url.pathname==='/api/real-estate/record')return json(response,200,await atlas.record(url.searchParams.get('profileId'),url.searchParams.get('kind'),url.searchParams.get('id')));
+      if(request.method==='GET'&&url.pathname==='/api/real-estate/timeline')return json(response,200,await atlas.timeline(url.searchParams.get('profileId'),url.searchParams.get('id')));
+      if(request.method==='POST'&&url.pathname==='/api/real-estate/command'){
+        const controller=new AbortController();
+        const onClose=()=>{if(!response.writableEnded)controller.abort(Error('Request closed'));};response.once('close',onClose);
+        try{const body=await readJson(request,10*1024*1024);return json(response,200,await atlas.dispatch({...body,signal:controller.signal}));}finally{response.off('close',onClose);}
+      }
       if(url.pathname==='/workbench')response.setHeader('Permissions-Policy','camera=(self), geolocation=(), microphone=(self)');
       if(request.method==='GET'&&url.pathname==='/api/workbench')return json(response,200,await workbench.status(url.searchParams.get('profileId')));
       if(request.method==='GET'&&url.pathname==='/api/workbench/models')return json(response,200,{models:await workbench.installedVision()});
@@ -1066,6 +1092,7 @@ export function createJarvisServer({ model = process.env.JARVIS_MODEL || 'qwen3:
 
   async function shutdown() {
     routineBridge.close();
+    await atlas.close();
     await workbench.close();
     await discord.close();
     phoneClosed = true; await phoneStarting; await phoneAccess?.close(); await phonePairing.close();
